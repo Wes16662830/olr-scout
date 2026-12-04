@@ -211,3 +211,16 @@ def test_switched_off_site_raises_no_banner_and_display_settings_skip_rescoring(
     assert calls == []  # order and budget only: nothing to re-score
     api.put("/api/settings", json={**p, "weights": {**p["weights"], "hard": 20}})
     assert calls == [1]
+
+
+def test_start_windows_rebuilds_a_venv_whose_python_is_gone():
+    """Seen live: 'No Python at ...Python312\\python.exe' — .venv was made from a Python that
+    was later removed, and start-windows went straight to updating packages with it."""
+    from pathlib import Path
+
+    bat = (Path(__file__).resolve().parents[2] / "start-windows.bat").read_bytes()
+    assert b"\r\n" in bat and b"\n" not in bat.replace(b"\r\n", b"")  # CRLF only: cmd misreads labels otherwise
+    text = bat.decode("ascii")
+    health = text.index('".venv\\Scripts\\python.exe" -c "pass" >nul 2>&1 || goto :rebuild')
+    assert health < text.index("goto :packages") and health < text.index("goto :screens")
+    assert ":rebuild" in text and ":fresh" in text

@@ -6,13 +6,30 @@ cd /d "%~dp0backend"
 rem A finished install leaves .venv\installed.ok (a copy of requirements.txt). If the window
 rem was closed half-way, the marker is missing and the install simply runs again. If an update
 rem changed requirements.txt, only the packages are brought up to date.
+rem The .venv copy of Python points at the Python it was made from. If that Python was removed
+rem or replaced (e.g. 3.12 uninstalled after installing 3.13), .venv no longer starts - rebuild it.
+if exist ".venv\Scripts\python.exe" (
+  ".venv\Scripts\python.exe" -c "pass" >nul 2>&1 || goto :rebuild
+)
 if exist ".venv\installed.ok" (
   "%SystemRoot%\System32\fc.exe" /b requirements.txt ".venv\installed.ok" >nul 2>&1 && goto :screens
   if exist ".venv\Scripts\python.exe" goto :packages
 )
+goto :fresh
 
+:rebuild
+echo The Python that OLR Scout was set up with is no longer on this PC (removed or updated).
+echo Setting OLR Scout's Python packages up again with the Python that is installed now.
+echo Your settings, lots and results are not affected.
+
+:fresh
 echo First run: setting up Python packages. This takes a few minutes - do not close this window.
 if exist .venv rmdir /s /q .venv
+if exist .venv (
+  echo ERROR: could not remove the old backend\.venv folder - close every OLR Scout window and try again.
+  pause
+  exit /b 1
+)
 
 rem Use Python 3.13, 3.12 or 3.11. Brand-new versions such as 3.15 often lack
 rem ready-made packages on Windows and then fail asking for C++ Build Tools.
@@ -23,6 +40,9 @@ if not defined PYCMD python3.13 -c "pass" >nul 2>&1 && set "PYCMD=python3.13"
 if not defined PYCMD py -3.12 -c "pass" >nul 2>&1 && set "PYCMD=py -3.12"
 if not defined PYCMD python3.12 -c "pass" >nul 2>&1 && set "PYCMD=python3.12"
 if not defined PYCMD py -3.11 -c "pass" >nul 2>&1 && set "PYCMD=py -3.11"
+rem 3.14 last: newest supported, used only when none of the above is installed.
+if not defined PYCMD py -3.14 -c "pass" >nul 2>&1 && set "PYCMD=py -3.14"
+if not defined PYCMD python3.14 -c "pass" >nul 2>&1 && set "PYCMD=python3.14"
 if not defined PYCMD goto :wrongpython
 
 echo Using: %PYCMD%
@@ -64,7 +84,7 @@ exit /b
 
 :wrongpython
 echo.
-echo ERROR: OLR Scout needs Python 3.13 - 3.12 or 3.11 also work.
+echo ERROR: OLR Scout needs Python 3.13 - 3.14, 3.12 or 3.11 also work.
 echo Newer versions such as 3.15 are too new for some packages on Windows.
 echo Install 3.13 next to it: open Command Prompt and type
 echo     py install 3.13
