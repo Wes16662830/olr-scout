@@ -65,7 +65,15 @@ _SEX_MAP = {"C": "cock", "COCK": "cock", "V": "hen", "W": "hen", "H": "hen", "HE
 
 # ZA 2026 PORT 7829 (C)  |  ZA-26-PORT-7829
 _RE_FULL = re.compile(
-    r"\b(?P<country>[A-Z]{2,9})[\s\-/.()]*(?P<year>(?:19|20)\d{2}|\d{2})\)?[\s\-/.]+(?P<club>[A-Z]{1,8})[\s\-/.]*(?P<number>\d{1,8})\b"
+    r"\b(?P<country>[A-Z]{2,9})[\s\-/.()]*(?P<year>(?:19|20)\d{2}|\d{2})\)?[\s\-/.]+(?P<club>[A-Z][A-Z&]{0,11})[\s\-/.]*(?P<number>\d{1,8})\b"
+)
+# QATAR HPHC 26-9982 | KWT FED 26-1344207 | PL 0234-25-6534: the club before the year
+_RE_CCYN = re.compile(
+    r"\b(?P<country>[A-Z]{2,9})[\s\-]+(?P<club>[A-Z0-9][A-Z0-9&]{1,7})[\s\-]+(?P<year>\d{2})[\s\-]+(?P<number>\d{3,8})\b"
+)
+# ZA25 KAROO MILLION 302 | AU25 BOILERMAKERS 438: year joined to the country, club in words
+_RE_YCLUB = re.compile(
+    r"\b(?P<country>[A-Z]{2,3})(?P<year>\d{2})\s+(?P<club>[A-Z]{2,12}(?:\s[A-Z]{2,12})?)\s+(?P<number>\d{1,8})\b"
 )
 # GB-A-25-79641: a club letter before the year
 _RE_LCYN = re.compile(
@@ -103,6 +111,7 @@ COUNTRY_ALIAS = {
     "POL": "PL", "POLAND": "PL", "GER": "DE", "GERMANY": "DE", "CHN": "CN", "CHINA": "CN",
     "TAIWAN": "TW", "IRL": "IE", "IRELAND": "IE", "SUI": "CH", "SWITZERLAND": "CH", "ZIM": "ZW",
     "ZIMBABWE": "ZW", "BOT": "BW", "BOTSWANA": "BW", "UAE": "AE", "PHI": "PH", "CUBA": "CU",
+    "PHA": "PH", "PHIL": "PH", "KSA": "SAU",
 }
 _COUNTRIES = {
     "ZA", "SA", "RSA", "BE", "BEL", "NL", "NED", "GB", "GBR", "DE", "DV", "FR", "FRA", "PL", "CZ",
@@ -135,7 +144,7 @@ def parse_ring(text: str | None, default_year: int | None = None) -> Ring | None
     # The FIRST ring in the text, whatever its format: "Lot 74 SA-26-1146 son of ZA 24-GPU-9161"
     # is SA-26-1146 (a fuller-looking ring later on used to win). Same start: fuller format wins.
     found: list[tuple[int, int, Ring]] = []
-    for prio, rx in enumerate((_RE_DV, _RE_WORDCLUB, _RE_FULL, _RE_LCYN, _RE_NUMCLUB, _RE_CYN)):
+    for prio, rx in enumerate((_RE_DV, _RE_WORDCLUB, _RE_FULL, _RE_LCYN, _RE_NUMCLUB, _RE_CCYN, _RE_YCLUB, _RE_CYN)):
         for m in _scan(rx, t):
             if rx is _RE_DV:
                 found.append((m.start(), prio, Ring(m.group(0), "DV", _year4(m.group("year")), m.group("club"),
@@ -174,14 +183,15 @@ def find_rings(text: str | None) -> list[Ring]:
 
     for m in _scan(_RE_DV, t):
         add(m, Ring(m.group(0), "DV", _year4(m.group("year")), m.group("club"), m.group("number")))
-    for rx in (_RE_WORDCLUB, _RE_LCYN):
+    for rx in (_RE_WORDCLUB, _RE_LCYN, _RE_CCYN, _RE_YCLUB):
         for m in _scan(rx, t):
             if m.group("country") in _COUNTRIES and m.group("club") not in _NOT_CLUBS:
                 add(m, Ring(m.group(0), m.group("country"), _year4(m.group("year")), re.sub(r"[ /&-]", "", m.group("club")),
                             m.group("number")))
     for m in _scan(_RE_FULL, t):
         if m.group("country") in _COUNTRIES and m.group("club") not in _NOT_CLUBS:
-            add(m, Ring(m.group(0), m.group("country"), _year4(m.group("year")), m.group("club"), m.group("number")))
+            add(m, Ring(m.group(0), m.group("country"), _year4(m.group("year")), re.sub(r"[ /&-]", "", m.group("club")),
+                        m.group("number")))
     for m in _scan(_RE_NUMCLUB, t):
         if m.group("country") in _COUNTRIES:
             add(m, Ring(m.group(0), m.group("country"), _year4(m.group("year")), m.group("club"), m.group("number")))

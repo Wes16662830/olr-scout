@@ -125,6 +125,7 @@ class PoliteClient:
         params: dict | None = None,
         headers: dict | None = None,
         use_cache: bool = True,
+        timeout: float | None = None,
     ) -> httpx.Response:
         key = str(httpx.URL(url, params=params)) + "|" + repr(sorted((headers or {}).items()))
         if use_cache and self.cache_seconds > 0:
@@ -138,7 +139,8 @@ class PoliteClient:
                 self._throttle(host)
                 self.request_log.append(key.split("|")[0])
                 try:
-                    resp = self._client.get(url, params=params, headers=headers)
+                    resp = self._client.get(url, params=params, headers=headers,
+                                            **({"timeout": timeout} if timeout else {}))
                 except httpx.HTTPError as exc:
                     if attempt >= self._retries:
                         raise SourceUnavailable(f"{host}: {exc}") from exc

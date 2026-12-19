@@ -21,6 +21,9 @@ class TopPigeonSource(AuctionSource):
     name = "Top Pigeon"
     base_url = "https://toppigeon.co.za"
     root = "https://toppigeon.co.za/product-category/active-auctions/"
+    # The latest ~800 finished lots with their winning bids (older ones drop off as new
+    # auctions end), read once a day to build a sale history. A big, slow page (~1 min).
+    past_url = "https://toppigeon.co.za/past-auctions/"
     verified = False  # structure described from manual inspection; fixtures are synthetic until recorded
 
     def fetch_active(self) -> list[Auction]:
@@ -142,3 +145,34 @@ class TopPigeonSource(AuctionSource):
 
     def refresh_lot(self, lot: Lot) -> Lot | None:
         return self._load_detail(lot)
+
+    def fetch_past(self) -> list[Lot]:
+        """Finished lots from the past-auctions page: title, ring, winning bid (None: unsold)."""
+        html = self.client.get_text(self.past_url, timeout=150)
+        _, products, _ = parse_category_page(html, self.base_url)
+        out = []
+        for p in products:
+            if not p.ended:
+                continue
+            m = _PAST_AUCTION.match(p.title or "")
+            auction = clean_auction(m.group(1)) if m else "Top Pigeon past auctions"
+            lot = Lot(source=self.key, auction_id="past:" + re.sub(r"[^a-z0-9]+", "-", auction.lower()).strip("-"),
+                      auction_name=auction, lot_key=p.url, url=p.url, title=p.title, lot_no=lot_number(p.title),
+                      current_bid=p.price if p.price_kind in ("current", "winning") else None,
+                      image_url=p.image_url, status="closed")
+            olr, year = tag_olr(p.title)
+            lot.olr_tag, lot.olr_year = olr, year
+            ring = own_ring(p.title)
+            if ring:
+                lot.ring_raw, lot.ring_norm, lot.year = ring.raw, normalise(ring.raw), ring.year
+            out.append(lot)
+        return out
+
+
+# "ZZ..LOT 199 VIC FALLS AUCTION 2- Karoo Million-ZA25 …" / ".LOT 1 BENEKE LOFTS – ZA 26 …"
+_PAST_AUCTION = re.compile(r"^\W*(?:ZZ\W*)?LOT\s*\d+\s+(.+?)\s*[-–—]", re.I)
+
+
+def clean_auction(name: str) -> str:
+    return re.sub(r"\s+", " ", name).strip(" -–—").title().replace("Afrikapro", "AfrikaPro")
+

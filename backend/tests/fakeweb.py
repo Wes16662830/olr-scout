@@ -71,6 +71,7 @@ def default_web() -> FakeWeb:
     w.add(f"{tp}/product/lot-2-za-2026-port-1001", html("toppigeon/lot-2.html"))
     w.add(f"{tp}/product/lot-3-unraced-youngster", html("toppigeon/lot-3.html"))
     w.add(f"{tp}/product/dinokeng-lot-1", html("toppigeon/dinokeng-lot-1.html"))
+    w.add(f"{tp}/past-auctions", html("toppigeon/past-auctions.html"))
     # Best Pigeon
     bp = "https://bestpigeon.co.za"
     cat = f"{bp}/product-category/live-auctions/bloodstock-lofts-ends-28-okt-from-2000"

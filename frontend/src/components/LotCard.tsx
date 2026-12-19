@@ -15,6 +15,23 @@ export function TierBadge({ tier }: { tier: Lot["tier"] }) {
   return <span className={`badge tier-${tier}`}>{TIER_TEXT[tier]}</span>;
 }
 
+/** The same bird sold before (latest first): from lots watched to the end, or Top Pigeon's past auctions. */
+function PreviousSales({ lot }: { lot: Lot }) {
+  const s = lot.previous_sales;
+  if (!s || !s.length) return null;
+  const where = (x: NonNullable<Lot["previous_sales"]>[number]) =>
+    `${x.auction ?? "earlier auction"}${x.lot_no != null ? `, lot ${x.lot_no}` : ""}${x.closed_at ? ` (${new Date(x.closed_at).toLocaleDateString("en-ZA", { day: "numeric", month: "short", year: "numeric" })})` : ""}`;
+  const last = s[0];
+  const title = s.map((x) => `${zar(x.price)} — ${where(x)}${x.note ? ` · ${x.note}` : ""}`).join("\n");
+  return (
+    <div className="small prev-sale" title={title}>
+      <span className="label">Sold before:</span>{" "}
+      <a href={last.url} target="_blank" rel="noopener noreferrer"><b>{zar(last.price)}</b></a> — {where(last)}
+      {s.length > 1 && <span className="muted"> · {s.length - 1} earlier sale{s.length > 2 ? "s" : ""} (hover)</span>}
+    </div>
+  );
+}
+
 function LastBid({ lot }: { lot: Lot }) {
   const b = lot.last_bid;
   if (!b) return <div className="last-bid muted">No bids yet{lot.starting_bid ? ` · starts at ${zar(lot.starting_bid)}` : ""}</div>;
@@ -343,6 +360,7 @@ export default function LotCard({ lot, onWatch }: { lot: Lot; onWatch?: () => vo
             {lot.lot_no === null ? `${lot.auction_name} · ` : ""}{lot.seller || "seller ?"} · {lot.source}
           </div>
           <LastBid lot={lot} />
+          <PreviousSales lot={lot} />
           <div className="row wrap price-row">
             <span className={lot.over_max ? "price over" : lot.near_max ? "price near" : "price"}>
               {zar(lot.price)} <small>/ max {zar(lot.max)}</small>

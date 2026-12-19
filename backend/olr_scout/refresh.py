@@ -295,6 +295,15 @@ def refresh_all(s: Session, sources: dict[str, AuctionSource], only: list[str] |
     reports = run_sources(s, chosen)
     close_stale(s)
     s.commit()
+    for src in chosen:
+        if hasattr(src, "fetch_past"):
+            from .sales import import_past
+
+            try:
+                import_past(s, src)
+            except Exception as exc:  # the history is a bonus; never fail the refresh for it
+                s.rollback()
+                log.warning("past auctions of %s: %s", src.key, exc)
     seller.recompute(s)
     s.commit()
     engine.score_all(s)

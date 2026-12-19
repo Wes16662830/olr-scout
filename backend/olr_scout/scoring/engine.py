@@ -429,7 +429,7 @@ def score_all(s: Session, lots: list[Lot] | None = None) -> int:
 
 def _score_all(s: Session, lots: list[Lot] | None = None) -> int:
     ctx = build_context(s)
-    lots = lots if lots is not None else list(s.scalars(select(Lot)))
+    lots = lots if lots is not None else list(s.scalars(select(Lot).where(Lot.auction_id.not_like("past:%"))))
     by_ring: dict[tuple, list] = defaultdict(list)
     for src, auc, ring, no in s.execute(select(Lot.source, Lot.auction_id, Lot.ring_norm, Lot.lot_no)
                                         .where(Lot.ring_norm.is_not(None))):

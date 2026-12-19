@@ -100,6 +100,14 @@ def generation_weight(relation: str) -> float:
 
 NOT_ANCESTORS = ("related", "sibling")  # named in the text, but not in the bird's line
 _PAIRING = re.compile(r"(?:^|\s)[x×](?:\s|$)", re.I)
+_NAMES = re.compile(r"[“\"'‘(][^”\"'’)]{0,40}[”\"'’)]")
+
+
+def _joined_by_x(between: str) -> bool:
+    """Two rings with nothing but an "x" between them (names in quotes or brackets allowed):
+    'ZA-21-AAA-1 "Rocky" x ZA-20-BBB-2'. A long description that happens to contain
+    "Kittel × …" before a later ring is not a pairing."""
+    return bool(re.fullmatch(r"[\s,–—-]*[x×][\s,–—-]*", _NAMES.sub(" ", between), re.I))
 
 
 def own_ring(text: str | None):
@@ -131,7 +139,7 @@ def title_parents(text: str | None) -> dict[str, str]:
     out[normalise(sire.raw)] = "sire"
     if start + 2 < len(located):
         pos2, dam = located[start + 2]
-        if _PAIRING.search(text[pos + len(sire.raw):pos2]):
+        if _joined_by_x(text[pos + len(sire.raw):pos2]):
             out[normalise(dam.raw)] = "dam"
     return out
 
@@ -152,7 +160,7 @@ def _own_rings(text: str | None) -> list:
         after = text[pos + len(r.raw):located[i + 1][0] if i + 1 < len(located) else len(text)]
         if any(p.search(before) for p, _ in RELATION_WORDS):
             continue
-        if (i and _PAIRING.search(before)) or (i + 1 < len(located) and _PAIRING.search(after)):
+        if (i and _joined_by_x(before)) or (i + 1 < len(located) and _joined_by_x(after)):
             continue
         out.append(r)
     return out
