@@ -170,6 +170,27 @@ def rankings(season_id: int, races: str, measure: str = "time", on_auction: bool
         raise HTTPException(400, str(exc))
 
 
+@protected.post("/auctions/earlier-sales")
+def check_auction_sales(body: dict = Body(...)):
+    """Check earlier sales for every lot of one auction, in the background (one at a time)."""
+    from . import scheduler
+    from .sales import AUCTION_CHECK, check_auction
+
+    source, auction_id = body.get("source"), body.get("auction_id")
+    if not source or not auction_id:
+        raise HTTPException(400, "send {source, auction_id}")
+    return _background(check_auction, source, str(auction_id), scheduler.sources,
+                       busy=lambda: bool(AUCTION_CHECK.get("running")),
+                       busy_message=f"already checking {AUCTION_CHECK.get('auction')} — wait for it to finish")
+
+
+@protected.get("/auctions/earlier-sales")
+def auction_sales_progress():
+    from .sales import AUCTION_CHECK
+
+    return dict(AUCTION_CHECK) or {"running": False}
+
+
 @protected.post("/lots/{lot_id}/earlier-sales")
 def check_earlier_sales(lot_id: int, s: Session = Depends(get_session)):
     """'Check earlier sales' on a card: search Top Pigeon for this bird's ring now."""

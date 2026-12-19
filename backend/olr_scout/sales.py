@@ -160,3 +160,43 @@ def highest_sale(s: Session, lot: Lot) -> int | None:
     """The highest price this bird sold for before (None: no earlier sale known)."""
     return max((x["price"] for x in previous_sales(s, lot)), default=None)
 
+
+RECHECK_AFTER = timedelta(days=7)
+# The one auction being checked now (one at a time), for the page to show progress.
+AUCTION_CHECK: dict = {}
+
+
+def check_auction(source: str, auction_id: str, sources: dict) -> dict:
+    """'Check earlier sales for this auction': search Top Pigeon for the ring of every lot of one
+    auction (one request a second), skipping lots checked in the last week. Runs in the
+    background; AUCTION_CHECK holds the progress."""
+    from .db import SessionLocal
+
+    with SessionLocal() as s:
+        lots = list(s.scalars(select(Lot).where(Lot.source == source, Lot.auction_id == auction_id,
+                                                Lot.status.in_(("live", "upcoming")), Lot.ring_raw.is_not(None))
+                              .order_by(Lot.lot_no)))
+        cutoff = now_utc() - RECHECK_AFTER
+        todo = [l for l in lots if not ((_parse((l.extra or {}).get("sale_search_at")) or cutoff) > cutoff)]
+        name = lots[0].auction_name if lots else auction_id
+        AUCTION_CHECK.clear()
+        AUCTION_CHECK.update(running=True, key=f"{source}:{auction_id}", auction=name, total=len(todo),
+                             skipped=len(lots) - len(todo), done=0, sold_before=0, failed=0,
+                             started=now_utc().isoformat(), finished=None, error=None)
+        try:
+            for lot in todo:
+                try:
+                    r = check_lot(s, lot, sources)
+                    AUCTION_CHECK["sold_before"] += 1 if r["sales"] else 0
+                except ValueError as exc:  # Top Pigeon switched off: stop, say why
+                    AUCTION_CHECK["error"] = str(exc)
+                    break
+                except Exception as exc:  # one slow or failed search doesn't stop the rest
+                    s.rollback()
+                    AUCTION_CHECK["failed"] += 1
+                    log.info("checking %s: %s", lot.ring_raw, exc)
+                AUCTION_CHECK["done"] += 1
+        finally:
+            AUCTION_CHECK.update(running=False, finished=now_utc().isoformat())
+    return dict(AUCTION_CHECK)
+

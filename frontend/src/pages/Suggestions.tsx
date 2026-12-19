@@ -1,7 +1,7 @@
 import { Link } from "react-router-dom";
 import AuctionFilter, { AuctionOverview, HiddenExplainer, useAuctionFilter } from "../components/AuctionFilter";
 import LotCard from "../components/LotCard";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, LotCard as Lot } from "../lib/api";
 import { RANK_OPTIONS } from "../lib/rankOptions";
 import { zar } from "../lib/format";
@@ -50,6 +50,62 @@ function WhyNoScores({ d }: { d: Diagnosis }) {
 const JACKET_RANK: Record<string, string> = {
   jacket_best: "Blue, Brown or Green jacket", jacket_blue: "Blue jacket", jacket_brown: "Brown jacket", jacket_green: "Green jacket",
 };
+
+type Check = { running: boolean; key?: string; auction?: string; total?: number; done?: number; skipped?: number;
+  sold_before?: number; failed?: number; error?: string | null; finished?: string | null };
+
+/** "Check earlier sales for this auction": Top Pigeon's ring search for every lot of the one
+ *  selected auction, in the background (one request a second), with progress. */
+function AuctionSalesCheck({ auction, onDone }: { auction?: AuctionOverview; onDone: () => void }) {
+  const [c, setC] = useState<Check | null>(null);
+  const [msg, setMsg] = useState("");
+  const timer = useRef<number | null>(null);
+  const poll = async () => {
+    try {
+      const r = await api.get<Check>("/auctions/earlier-sales");
+      setC(r);
+      if (r.running) timer.current = window.setTimeout(poll, 3000);
+      else if (r.finished) onDone();
+    } catch (e) {
+      setMsg((e as Error).message);
+    }
+  };
+  useEffect(() => {
+    api.get<Check>("/auctions/earlier-sales").then((r) => { setC(r); if (r.running) poll(); }).catch(() => undefined);
+    return () => { if (timer.current) window.clearTimeout(timer.current); };
+  }, []);
+  if (!auction) return null;
+  const mine = c?.key === auction.key;
+  const start = async () => {
+    setMsg("");
+    try {
+      await api.post("/auctions/earlier-sales", { source: auction.source, auction_id: auction.auction_id });
+      setTimeout(poll, 800);
+    } catch (e) {
+      setMsg((e as Error).message);
+    }
+  };
+  const minutes = Math.max(1, Math.round((auction.lots * 3) / 60));
+  return (
+    <div className="panel small">
+      {c?.running ? (
+        <span>{mine ? "Checking" : `Busy with ${c.auction}:`} earlier sales — {c.done ?? 0} of {c.total ?? 0} lots done,{" "}
+          {c.sold_before ?? 0} sold before so far…</span>
+      ) : (
+        <>
+          <button className="btn ghost" onClick={start}>Check earlier sales for this auction ({auction.lots} lots)</button>{" "}
+          <span className="muted">Searches Top Pigeon for each lot's ring, one a second: about {minutes} min. Lots checked in the
+            last week are skipped.</span>
+          {mine && c?.finished && (
+            <div>Done: {c.done} lots checked{c.skipped ? ` (${c.skipped} checked earlier this week)` : ""}, {c.sold_before} sold before
+              {c.failed ? `, ${c.failed} searches failed` : ""}.{c.error ? ` Stopped: ${c.error}` : ""} Order by "Highest past price" to see them first.</div>
+          )}
+        </>
+      )}
+      {msg && <div className="error">{msg}</div>}
+    </div>
+  );
+}
 
 export default function Suggestions() {
   const { data, error, loading, reload } = useData<Resp>("/suggestions", 60_000);
@@ -108,6 +164,9 @@ export default function Suggestions() {
       {loading && !data && <p>Loading…</p>}
       {data && <AuctionFilter lots={data.items} selected={filter.selected} onChange={filter.setSelected} overview={data.auctions} />}
       {data?.auctions && <HiddenExplainer overview={data.auctions} selected={filter.selected} />}
+      {data?.auctions && filter.selected.length === 1 && (
+        <AuctionSalesCheck auction={data.auctions.find((a) => a.key === filter.selected[0])} onDone={reload} />
+      )}
       {data && data.items.length === 0 && <p>No lots match right now. Check Sources if this looks wrong.</p>}
       {data && data.items.length > 0 && shown.length === 0 && <p>No suggestions in the selected auctions — the yellow box says why.</p>}
       <div className="grid">{shown.map((l) => <LotCard key={l.id} lot={l} />)}</div>

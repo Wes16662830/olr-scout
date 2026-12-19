@@ -146,3 +146,22 @@ def test_suggestions_ordered_by_highest_past_price(session):
     p = {**preferences.load(session), "rank_by": "past_price"}
     order = [x["lot"].lot_no for x in engine.suggestions(session, p)]
     assert order[:2] == [2, 1] and order[-1] == 3  # R15,000 (its highest sale), R3,000, then no earlier sale
+
+
+def test_check_earlier_sales_for_one_auction_only(session, client, web, monkeypatch):
+    from olr_scout.sales import AUCTION_CHECK, check_auction
+
+    _search_site(web, one_hit=False)
+    for no, auc, ring in ((1, "afp6", "ZA 26 PORT 7829"), (2, "afp6", "ZA 25 ABC 1234"), (3, "other", "ZA 25 ABC 1235")):
+        make_lot(session, no, lot_key=f"l{no}", source="toppigeon", auction_id=auc, auction_name=auc.upper(),
+                 ring_raw=ring, current_bid=1000, ends_at=now_utc() + timedelta(days=1))
+    session.commit()
+    srcs = build_sources(client)
+    r = check_auction("toppigeon", "afp6", srcs)
+    assert (r["total"], r["done"], r["sold_before"], r["running"]) == (2, 2, 2, False)
+    searched = [u for u in client.request_log if "?s=" in u or "&s=" in u]
+    assert len(searched) == 2 and not any("1235" in u for u in searched)  # the other auction is left alone
+    # Checked this week: a second run skips them
+    r = check_auction("toppigeon", "afp6", srcs)
+    assert (r["total"], r["skipped"]) == (0, 2)
+    assert AUCTION_CHECK["auction"] == "AFP6"
