@@ -224,3 +224,15 @@ def test_start_windows_rebuilds_a_venv_whose_python_is_gone():
     health = text.index('".venv\\Scripts\\python.exe" -c "pass" >nul 2>&1 || goto :rebuild')
     assert health < text.index("goto :packages") and health < text.index("goto :screens")
     assert ":rebuild" in text and ":fresh" in text
+
+
+def test_start_windows_handles_port_8000_in_use():
+    """Seen live: '[Errno 10048] … 127.0.0.1:8000' — an earlier OLR Scout still running.
+    start-windows now opens the running one, or names what holds the port, before starting."""
+    from pathlib import Path
+
+    text = (Path(__file__).resolve().parents[2] / "start-windows.bat").read_bytes().decode("ascii")
+    run = text.index("-m uvicorn")
+    assert text.index("goto :already") < run and text.index("goto :portbusy") < run
+    assert ":already\r\n" in text and ":portbusy\r\n" in text
+    assert not [l for l in text.split("\r\n") if l.lstrip().lower().startswith("echo") and any(c in l for c in "<>|")]

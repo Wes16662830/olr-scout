@@ -68,6 +68,11 @@ if errorlevel 1 goto :npmfail
 popd
 
 :run
+rem Already running in another window (perhaps minimised)? Then just open it in the browser.
+"%SystemRoot%\System32\curl.exe" -s -m 3 http://127.0.0.1:8000/healthz 2>nul | "%SystemRoot%\System32\findstr.exe" /c:"ok" >nul && goto :already
+rem Something else holding port 8000? Say so instead of failing with error 10048.
+"%SystemRoot%\System32\netstat.exe" -ano | "%SystemRoot%\System32\findstr.exe" /c:":8000 " | "%SystemRoot%\System32\findstr.exe" /c:"LISTENING" >nul && goto :portbusy
+
 echo.
 echo OLR Scout is starting - your browser opens http://localhost:8000 automatically.
 echo Close this window to stop it.
@@ -81,6 +86,25 @@ echo.
 echo OLR Scout stopped. If you did not stop it yourself, the error is shown above.
 pause
 exit /b
+
+:already
+echo.
+echo OLR Scout is already running in another window - opening it in your browser.
+echo (To restart it, close that other black window first, then run this file again.)
+start "" http://localhost:8000
+"%SystemRoot%\System32\timeout.exe" /t 8 >nul
+exit /b
+
+:portbusy
+echo.
+echo ERROR: another program is using port 8000, so OLR Scout cannot start.
+echo Close every other OLR Scout window. If none is open, an earlier copy is still running
+echo without a window: open Task Manager (Ctrl+Shift+Esc) and end "Python", then run this file again.
+echo The program holding the port - the last number is its process id (PID):
+"%SystemRoot%\System32\netstat.exe" -ano | "%SystemRoot%\System32\findstr.exe" /c:":8000 " | "%SystemRoot%\System32\findstr.exe" /c:"LISTENING"
+echo To end it from Command Prompt, type:  taskkill /PID the-number /F
+pause
+exit /b 1
 
 :wrongpython
 echo.
