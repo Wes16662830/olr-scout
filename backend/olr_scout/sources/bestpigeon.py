@@ -84,6 +84,8 @@ class BestPigeonSource(AuctionSource):
     name = "Best Pigeon"
     base_url = "https://bestpigeon.co.za"
     live_url = "https://bestpigeon.co.za/auctions/live/"
+    # The latest ~200 finished lots with winning bids, read once a day for the sale history.
+    past_url = "https://bestpigeon.co.za/auctions/past-auctions/"
     verified = False  # live list + title format confirmed manually; lot-page end time NOT confirmed
 
     def _discover(self, html: str) -> tuple[list[tuple[str, str]], list[str]]:
@@ -174,3 +176,30 @@ class BestPigeonSource(AuctionSource):
 
     def refresh_lot(self, lot: Lot) -> Lot | None:
         return self._load_detail(lot)
+
+    def fetch_past(self) -> list[Lot]:
+        """Finished lots from the past-auctions page; the sale's name comes from each lot's
+        category (e.g. "madeleines-loft-ends-2-des-from-2000")."""
+        from ..scoring.pedigree import own_ring
+
+        html = self.client.get_text(self.past_url, timeout=150)
+        _, products, _ = parse_category_page(html, self.base_url)
+        cat_of = {}
+        for m in re.finditer(r'<li class="[^"]*product_cat-([a-z0-9-]+)[^"]*">\s*<a href="([^"]+)"', html):
+            cat_of[m.group(2)] = m.group(1)
+        out = []
+        for p in products:
+            if not p.ended:
+                continue
+            slug = cat_of.get(p.url, "")
+            name = re.sub(r"-(ends|from)-.*$", "", slug).replace("-", " ").title() or "Best Pigeon past auctions"
+            ring = own_ring(p.title)
+            lot = Lot(source=self.key, auction_id="past:" + (slug or "bestpigeon"), auction_name=name,
+                      lot_key=p.url, url=p.url, title=p.title, lot_no=lot_number(p.title),
+                      current_bid=p.price if p.price_kind in ("current", "winning") else None,
+                      image_url=p.image_url, status="closed")
+            if ring:
+                lot.ring_raw, lot.ring_norm, lot.year = ring.raw, normalise(ring.raw), ring.year
+            out.append(lot)
+        return out
+

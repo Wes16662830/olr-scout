@@ -21,9 +21,9 @@ def test_previous_sale_from_past_auctions_is_shown_on_the_card(session, client):
     assert "past auctions" in sales[0]["note"]
     assert lot_card(lot, preferences.load(session))["previous_sales"][0]["price"] == 12500
     # Imported once a day: a second refresh doesn't fetch the slow page again
-    n = sum("past-auctions" in u for u in client.request_log)
+    n = sum("toppigeon.co.za/past-auctions" in u for u in client.request_log)
     refresh.refresh_all(session, build_sources(client))
-    assert sum("past-auctions" in u for u in client.request_log) == n == 1
+    assert sum("toppigeon.co.za/past-auctions" in u for u in client.request_log) == n == 1
     # Unsold past lots are kept but never shown as a sale
     unsold = session.query(Lot).filter(Lot.lot_key.like("%abc-1235%")).one()
     assert unsold.sale_status == "unsold" and unsold.status == "closed"
@@ -48,3 +48,69 @@ def test_past_import_failure_never_breaks_the_refresh(session, client, web):
     assert session.query(Lot).filter(Lot.status == "live").count() > 0
     h = session.get(SourceHealth, "toppigeon")
     assert "past_at" not in (h.detail or {})
+
+
+def test_previous_sales_from_best_pigeon_and_afripigeon(session, client):
+    """Best Pigeon's past-auctions page and AfriPigeon's past auctions (each auction's lots
+    with their winning amount) count too; the same bird written in each site's own style."""
+    refresh.refresh_all(session, build_sources(client))
+    now = make_lot(session, 50, lot_key="now50", ring_raw="ZA-26-VPU-4741", source="toppigeon", current_bid=2000)
+    session.commit()
+    sales = {(x["source"], x["price"], x["auction"]) for x in previous_sales(session, now)}
+    assert sales == {("bestpigeon", 4500, "Madeleines Loft"), ("afripigeon", 6000, "Demo Dispersal Sale")}
+    afp = next(x for x in previous_sales(session, now) if x["source"] == "afripigeon")
+    assert afp["closed_at"].startswith("2026-12-14")
+
+
+def test_afripigeon_rings_without_country():
+    from olr_scout.rings import parse_ring
+    from olr_scout.sources.afripigeon import afripigeon_ring
+
+    assert afripigeon_ring("2016 NOVPF 1876") == "ZA-16-NOVPF-1876"
+    assert afripigeon_ring("2014 ZA 09263") == "ZA-14-09263"
+    assert parse_ring(afripigeon_ring("2026 VPU 4741")).canonical == parse_ring("ZA VPU 4741/26").canonical
+
+
+def _search_site(web, one_hit: bool):
+    """Top Pigeon's search: several hits → a results list; one hit → a jump to that lot's page."""
+    import httpx
+
+    from .fakeweb import _file, html
+
+    def search(request):
+        if one_hit:
+            return httpx.Response(302, headers={"location": "https://toppigeon.co.za/product/lot-1-afrikapro-auction-1-za-2026-port-7829/"})
+        return html("toppigeon/past-auctions.html")
+
+    web.add("https://toppigeon.co.za", search)
+    web.add("https://toppigeon.co.za/product/lot-1-afrikapro-auction-1-za-2026-port-7829", html("toppigeon/sold-lot.html"))
+
+
+def test_ring_search_finds_older_sales(session, client, web):
+    from olr_scout.sales import search_rings
+
+    _search_site(web, one_hit=True)
+    lot = make_lot(session, 9, lot_key="live9", source="toppigeon", ring_raw="ZA-26-PORT-7829", current_bid=1000,
+                   ends_at=now_utc() + timedelta(days=1))
+    session.commit()
+    assert search_rings(session, build_sources(client)) == 1
+    sale = previous_sales(session, lot)[0]
+    assert (sale["price"], sale["auction"], sale["closed_at"][:10]) == (150000, "AfrikaPro Auction 1", "2026-10-25")
+    q = [u for u in client.request_log if "?s=" in u or "&s=" in u]
+    assert q and "PORT" in q[0] and "7829" in q[0]
+    # Searched once a week, not every run
+    n = len(client.request_log)
+    search_rings(session, build_sources(client))
+    assert len(client.request_log) == n
+
+
+def test_ring_search_results_list_keeps_only_this_ring(session, client, web):
+    from olr_scout.sales import search_rings
+
+    _search_site(web, one_hit=False)
+    lot = make_lot(session, 9, lot_key="live9", source="toppigeon", ring_raw="ZA 26 PORT 7829", current_bid=1000,
+                   ends_at=now_utc() + timedelta(days=1))
+    session.commit()
+    search_rings(session, build_sources(client))
+    # The results page also lists ZA 25 ABC 1234: a different bird, left out
+    assert [(x["price"], x["lot_no"]) for x in previous_sales(session, lot)] == [(12500, 7)]

@@ -169,6 +169,47 @@ class TopPigeonSource(AuctionSource):
         return out
 
 
+    def search_sales(self, ring_raw: str) -> list[Lot]:
+        """Earlier sales of one ring, found with the site's own search (reaches far further back
+        than the past-auctions page). One match: the site jumps to that lot's page; several: a
+        results list. Only finished lots with a winning bid and exactly this ring are kept."""
+        target = parse_ring(ring_raw)
+        if target is None:
+            return []
+        number = str(target.number_int) if target.number_int is not None else (target.number or "")
+        query = f"{target.club} {number}" if target.club else number
+        if len(number) < 3:
+            return []  # too short a search: would list half the site
+        resp = self.client.get(self.base_url + "/", params={"s": query, "post_type": "product"}, timeout=120)
+        if resp.status_code >= 400:
+            return []
+        found = []
+        if "/product/" in str(resp.url):
+            page = parse_product_page(resp.text, self.base_url)
+            if page.title and page.price_kind == "winning":
+                at = max((b["at"] for b in page.bids or [] if b.get("at")), default=None)
+                found.append((str(resp.url), page.title, page.price, at, page.image_url))
+        else:
+            _, products, _ = parse_category_page(resp.text, self.base_url)
+            for p in products:
+                if p.price_kind == "winning":
+                    found.append((p.url, p.title, p.price, None, p.image_url))
+        out = []
+        for url, title, price, at, image in found:
+            r = own_ring(title)
+            if r is None or r.canonical != target.canonical:
+                continue
+            m = _PAST_AUCTION.match(title)
+            auction = clean_auction(m.group(1)) if m else "Top Pigeon"
+            lot = Lot(source=self.key, auction_id="past:" + re.sub(r"[^a-z0-9]+", "-", auction.lower()).strip("-"),
+                      auction_name=auction, lot_key=url, url=url, title=title, lot_no=lot_number(title),
+                      current_bid=price, image_url=image, status="closed",
+                      ring_raw=r.raw, ring_norm=normalise(r.raw), year=r.year)
+            lot.extra = {"sale_at": at.isoformat() if at else None}
+            out.append(lot)
+        return out
+
+
 # "ZZ..LOT 199 VIC FALLS AUCTION 2- Karoo Million-ZA25 …" / ".LOT 1 BENEKE LOFTS – ZA 26 …"
 _PAST_AUCTION = re.compile(r"^\W*(?:ZZ\W*)?LOT\s*\d+\s+(.+?)\s*[-–—]", re.I)
 

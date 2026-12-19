@@ -78,6 +78,7 @@ def default_web() -> FakeWeb:
     w.add(f"{bp}/auctions/live", html("bestpigeon/live.html"))
     w.add(f"{bp}/auctions/pre-bidding", html("bestpigeon/pre-bidding.html"))
     w.add(cat, html("bestpigeon/category.html"))
+    w.add(f"{bp}/auctions/past-auctions", html("bestpigeon/past-auctions.html"))
     w.add(f"{cat}/page/2", html("bestpigeon/category-p2.html"))
     w.add(f"{bp}/product/za-2026-port-7829", html("bestpigeon/lot-7829.html"))
     w.add(f"{bp}/product/za-2026-port-8001", html("bestpigeon/lot-8001.html"))
@@ -108,6 +109,9 @@ def default_web() -> FakeWeb:
     w.add(f"{ap}/auctions", html("afripigeon/auctions.html"))
     w.add(f"{ap}/static/js/main.9f8e7d6c.js", js("afripigeon/main.js"))
     w.add(f"{ap}/api/auction-lots/by-auction/41", jsn(json.loads(_file("afripigeon/lots.json"))))
+    past = json.loads(_file("afripigeon/past.json"))
+    w.add(f"{ap}/api/auctions/past", jsn(past["past"]))
+    w.add(f"{ap}/api/auctions/64", jsn(past["auction"]))
     w.add(f"{ap}/api/auction-lots/by-auction/42", jsn({"lots": []}))
     # Pigeon Auction House
     w.add("https://pigeonauctionhouse.com/live-auctions", html("pah/live-empty.html"))

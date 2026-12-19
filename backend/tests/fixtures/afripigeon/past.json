@@ -1,0 +1,38 @@
+{
+ "past": {
+  "auctions": [
+   {
+    "id": 64,
+    "auction_name": "Demo Dispersal Sale",
+    "status": "past",
+    "seller_name": "Demo",
+    "closed_at": "2026-12-14T19:06:01.959Z"
+   }
+  ],
+  "total": 1
+ },
+ "auction": {
+  "auction": {
+   "id": 64,
+   "auction_name": "Demo Dispersal Sale",
+   "lots": [
+    {
+     "id": 9001,
+     "auction_id": 64,
+     "lot_number": "1.2",
+     "description": "4741 ZA 26 VPU \u2013 Blue cock\nDemo lot",
+     "end_time": "2026-12-14T16:33:00.000Z",
+     "opening_bid": "950.00",
+     "current_bid": "950.00",
+     "bid_count": "1",
+     "final_bid_amount": "6000.00",
+     "winning_amount": "6000.00",
+     "closed_at": "2026-12-14T16:33:03.593Z",
+     "is_closed": true,
+     "ring_number": "2026 VPU 4741",
+     "lot_type": "pigeon"
+    }
+   ]
+  }
+ }
+}
