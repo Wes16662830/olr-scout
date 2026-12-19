@@ -76,7 +76,7 @@ def _store(s: Session, source: str, lots: list) -> int:
 
 
 SEARCH_EVERY = timedelta(days=7)
-SEARCH_PER_RUN = 40
+SEARCH_PER_RUN = 120  # ~2-5 s a search at one request a second: a run takes a few minutes
 
 
 def search_rings(s: Session, sources: dict) -> int:
@@ -103,6 +103,7 @@ def search_rings(s: Session, sources: dict) -> int:
             break
     s.commit()
     found = 0
+    _progress(s, found=0)
     for lot in todo:
         try:
             hits = tp.search_sales(lot.ring_raw)
@@ -115,9 +116,34 @@ def search_rings(s: Session, sources: dict) -> int:
             if ring_key(other.ring_raw) == ring_key(lot.ring_raw):
                 other.extra = {**(other.extra or {}), "sale_search_at": now_utc().isoformat()}
         s.commit()
+    _progress(s, found=found)
     if found:
         _INDEX.clear()
     return found
+
+
+def check_progress(s: Session) -> dict:
+    """How far the earlier-sales search has got over the lots on sale now."""
+    from .sources.registry import disabled_keys
+
+    cutoff = now_utc() - SEARCH_EVERY
+    total = checked = 0
+    rings: dict[str, bool] = {}
+    for lot in s.scalars(select(Lot).where(Lot.status.in_(("live", "upcoming")), Lot.ring_raw.is_not(None),
+                                           Lot.source.not_in(disabled_keys(s)))):
+        k = ring_key(lot.ring_raw)
+        at = _parse((lot.extra or {}).get("sale_search_at"))
+        rings[k] = rings.get(k, False) or bool(at and at > cutoff)
+    total, checked = len(rings), sum(rings.values())
+    with_sale = sum(1 for k in rings if k in _index(s))
+    return {"checked": checked, "total": total, "with_sale": with_sale}
+
+
+def _progress(s: Session, found: int) -> None:
+    h = s.get(SourceHealth, "toppigeon") or SourceHealth(source_id="toppigeon", status="unknown", detail={})
+    h.detail = {**(h.detail or {}), "ring_search_at": now_utc().isoformat(), "ring_search_found": found}
+    s.add(h)
+    s.commit()
 
 
 # ring key → earlier sales, rebuilt when lots change (cheap check) or after a minute

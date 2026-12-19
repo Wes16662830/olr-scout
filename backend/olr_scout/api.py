@@ -99,6 +99,7 @@ def get_suggestions(s: Session = Depends(get_session), include_over_max: bool = 
     return {"items": [lot_card(x["lot"], prefs, {"value_rank": x.get("value_rank")}) for x in items],
             "banners": banners, "max_bid": prefs["max_bid"], "rank_by": prefs.get("rank_by", "racing"),
             "scenario": prefs.get("scenario"),
+            "sales_check": _sales_check(s),
             "diagnosis": diagnosis,
             "auctions": engine.auction_overview(s, prefs)}
 
@@ -168,6 +169,15 @@ def rankings(season_id: int, races: str, measure: str = "time", on_auction: bool
         return standings(s, season_id, nos, measure, on_auction, max(1, min(limit, 2000)))
     except ValueError as exc:
         raise HTTPException(400, str(exc))
+
+
+def _sales_check(s: Session) -> dict | None:
+    from .sales import check_progress
+
+    try:
+        return check_progress(s)
+    except Exception:  # a progress note must never break Suggestions
+        return None
 
 
 @protected.get("/closing")

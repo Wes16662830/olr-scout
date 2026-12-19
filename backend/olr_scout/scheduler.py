@@ -199,8 +199,8 @@ def start() -> BackgroundScheduler:
                       max_instances=1, coalesce=True, next_run_time=None)
     scheduler.add_job(job_hot_refresh, "interval", seconds=settings.hot_refresh_seconds, id="hot",
                       max_instances=1, coalesce=True)
-    scheduler.add_job(job_search_sales, "interval", minutes=30, id="sales", max_instances=1, coalesce=True,
-                      next_run_time=datetime.now(TZ) + timedelta(minutes=4))
+    scheduler.add_job(job_search_sales, "interval", minutes=15, id="sales", max_instances=1, coalesce=True,
+                      next_run_time=datetime.now(TZ) + timedelta(minutes=2))
     scheduler.add_job(job_read_pedigrees, "interval", minutes=15, id="pedigrees", max_instances=1, coalesce=True,
                       next_run_time=datetime.now(TZ) + timedelta(minutes=2))
     scheduler.add_job(job_nightly_results, CronTrigger(hour=2, minute=30, timezone=TZ), id="nightly",

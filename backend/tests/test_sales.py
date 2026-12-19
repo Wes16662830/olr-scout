@@ -124,3 +124,17 @@ def test_rand_amounts_as_the_sites_write_them():
     assert parse_zar("R3 200,00") == 3200  # space thousands, comma cents (was read as R320,000)
     assert parse_zar("R1,250.00") == parse_zar("R1,250") == parse_zar("R 1 250") == 1250
     assert parse_zar("R150,000") == 150000 and parse_zar("450") == 450
+
+
+def test_progress_of_the_earlier_sales_check(session, client, web):
+    from olr_scout.sales import check_progress, search_rings
+
+    _search_site(web, one_hit=True)
+    make_lot(session, 9, lot_key="live9", source="toppigeon", ring_raw="ZA-26-PORT-7829", current_bid=1000,
+             ends_at=now_utc() + timedelta(days=1))
+    make_lot(session, 10, lot_key="live10", source="toppigeon", ring_raw="ZA-26-PORT-7830", current_bid=1000,
+             ends_at=now_utc() + timedelta(days=2))
+    session.commit()
+    assert check_progress(session) == {"checked": 0, "total": 2, "with_sale": 0}
+    search_rings(session, build_sources(client))
+    assert check_progress(session) == {"checked": 2, "total": 2, "with_sale": 1}
