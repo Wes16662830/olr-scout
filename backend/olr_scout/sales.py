@@ -154,3 +154,9 @@ def previous_sales(s: Session, lot: Lot) -> list[dict]:
                 out.append({k2: v for k2, v in x.items() if k2 != "order"} | {"_o": x["order"]})
     out.sort(key=lambda x: -x["_o"])
     return [{k: v for k, v in x.items() if k != "_o"} for x in out]
+
+
+def highest_sale(s: Session, lot: Lot) -> int | None:
+    """The highest price this bird sold for before (None: no earlier sale known)."""
+    return max((x["price"] for x in previous_sales(s, lot)), default=None)
+

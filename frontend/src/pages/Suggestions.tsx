@@ -1,7 +1,9 @@
 import { Link } from "react-router-dom";
 import AuctionFilter, { AuctionOverview, HiddenExplainer, useAuctionFilter } from "../components/AuctionFilter";
 import LotCard from "../components/LotCard";
-import { LotCard as Lot } from "../lib/api";
+import { useState } from "react";
+import { api, LotCard as Lot } from "../lib/api";
+import { RANK_OPTIONS } from "../lib/rankOptions";
 import { zar } from "../lib/format";
 import { useData } from "../lib/useData";
 
@@ -50,7 +52,20 @@ const JACKET_RANK: Record<string, string> = {
 };
 
 export default function Suggestions() {
-  const { data, error, loading } = useData<Resp>("/suggestions", 60_000);
+  const { data, error, loading, reload } = useData<Resp>("/suggestions", 60_000);
+  const [ordering, setOrdering] = useState("");
+  // Change the order here (saved like Settings → Ranking; it re-scores nothing).
+  const setOrder = async (rank_by: string) => {
+    setOrdering("Re-ordering…");
+    try {
+      const p = await api.get<Record<string, unknown>>("/settings");
+      await api.put("/settings", { ...p, rank_by });
+      await reload();
+      setOrdering("");
+    } catch (e) {
+      setOrdering(`Not changed: ${(e as Error).message}`);
+    }
+  };
   const filter = useAuctionFilter();
   const shown = data?.items.filter(filter.matches) ?? [];
   return (
@@ -61,7 +76,9 @@ export default function Suggestions() {
       ))}
       <p className="muted">
         Active lots at or under your max ({zar(data?.max_bid)}),{" "}
-        {data?.rank_by === "scenario"
+        {data?.rank_by === "past_price"
+          ? "lots whose bird sold before first, highest earlier sale price on top (\"Check earlier sales\" on a card adds Top Pigeon sales), then the rest by combined score."
+          : data?.rank_by === "scenario"
           ? `ranked by your race scenario (${data.scenario?.label ?? "set on the Rankings screen"}), then the rest by combined score.`
           : data?.rank_by?.startsWith("jacket_")
           ? `lots with an official ${JACKET_RANK[data.rank_by] ?? "jacket"} place first (best place on top), then the rest by combined score.`
@@ -72,6 +89,20 @@ export default function Suggestions() {
             : "ranked by evidence tier, then the combined score (your racing / breeding mix; racing leads)."}{" "}
         Tier C is seller-claimed and capped at 60; Tier D is never suggested. Change the order in Settings → Ranking.
       </p>
+      {data && (
+        <div className="row wrap">
+          <label>Order by{" "}
+            <select value={data.rank_by ?? "combined"} onChange={(e) => setOrder(e.target.value)}>
+              {RANK_OPTIONS.map(([v, label]) => (
+                <option key={v} value={v} disabled={v === "scenario" && !data.scenario}>
+                  {v === "scenario" && data.scenario?.label ? `Race scenario — ${data.scenario.label}` : label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <span className="small muted">{ordering}</span>
+        </div>
+      )}
       {data?.diagnosis && <WhyNoScores d={data.diagnosis} />}
       {error && <div className="error">{error}</div>}
       {loading && !data && <p>Loading…</p>}

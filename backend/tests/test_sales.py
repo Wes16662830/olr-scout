@@ -130,3 +130,19 @@ def test_check_keeps_only_this_ring_and_says_why_it_cant(session, client, web, m
     api.put("/api/sources/toppigeon", json={"enabled": False})
     r = api.post(f"/api/lots/{lot.id}/earlier-sales")
     assert r.status_code == 409 and "switched off" in r.json()["detail"]
+
+
+def test_suggestions_ordered_by_highest_past_price(session):
+    from olr_scout.scoring import engine
+
+    for no, ring, price in ((1, "ZA-25-AAA-1001", 3000), (2, "ZA-25-AAA-1002", 15000), (2, "ZA-25-AAA-1002", 9000)):
+        make_lot(session, 100 + price, lot_key=f"sold{price}", ring_raw=ring, status="closed", sale_status="sold",
+                 final_price=price, closed_at=now_utc() - timedelta(days=30), description="x")
+    for no, ring in ((1, "ZA-25-AAA-1001"), (2, "ZA-25-AAA-1002"), (3, "ZA-25-AAA-1003")):
+        make_lot(session, no, lot_key=f"live{no}", ring_raw=ring, current_bid=1000, description="Sire: ZA-23-PORT-1111",
+                 ends_at=now_utc() + timedelta(days=1))
+    session.commit()
+    engine.score_all(session)
+    p = {**preferences.load(session), "rank_by": "past_price"}
+    order = [x["lot"].lot_no for x in engine.suggestions(session, p)]
+    assert order[:2] == [2, 1] and order[-1] == 3  # R15,000 (its highest sale), R3,000, then no earlier sale

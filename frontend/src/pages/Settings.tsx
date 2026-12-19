@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api } from "../lib/api";
+import { RANK_OPTIONS } from "../lib/rankOptions";
 import { useData } from "../lib/useData";
 
 type Fam = { name: string; aliases: string[]; weight: string };
@@ -131,14 +132,9 @@ export default function Settings() {
         <div className="row wrap">
           <label>Order suggestions by
             <select value={p.rank_by} onChange={(e) => setP({ ...p, rank_by: e.target.value })}>
-              <option value="combined">Combined score (racing + breeding, your mix)</option>
-              <option value="racing">Racing score (how the bird raced)</option>
-              <option value="breeding">Breeding score (offspring, siblings, parents)</option>
-              <option value="scenario">Race scenario{p.scenario?.label ? ` — ${p.scenario.label}` : " (choose it on the Rankings screen)"}</option>
-              <option value="jacket_best">Jacket place — best of Blue, Brown, Green</option>
-              <option value="jacket_blue">Jacket place — Blue (Ace pigeon, all races)</option>
-              <option value="jacket_brown">Jacket place — Brown (endurance, races 6–10)</option>
-              <option value="jacket_green">Jacket place — Green (sprint, races 1–5)</option>
+              {RANK_OPTIONS.map(([v, label]) => (
+                <option key={v} value={v}>{v === "scenario" && p.scenario?.label ? `Race scenario — ${p.scenario.label}` : label}</option>
+              ))}
             </select>
           </label>
         </div>

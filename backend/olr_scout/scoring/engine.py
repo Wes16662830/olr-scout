@@ -521,6 +521,14 @@ def suggestions(s: Session, prefs: dict | None = None, include_over_max: bool = 
         x["combined"] = combined_score(x["lot"], prefs)
     if prefs.get("rank_by", "combined") == "combined":
         out.sort(key=lambda x: (TIER_ORDER.get(x["lot"].tier, 9), -(x["combined"]["score"] or 0), x["price"]))
+    elif prefs.get("rank_by") == "past_price":
+        # Highest earlier sale price first (lots with no known earlier sale after, by combined score).
+        from ..sales import highest_sale
+
+        for x in out:
+            x["past_price"] = highest_sale(s, x["lot"])
+        out.sort(key=lambda x: (x["past_price"] is None, -(x["past_price"] or 0),
+                                TIER_ORDER.get(x["lot"].tier, 9), -(x["combined"]["score"] or 0), x["price"]))
     elif prefs.get("rank_by") == "scenario" and prefs.get("scenario"):
         # Place in the race scenario chosen on the Rankings screen; the rest by combined score.
         from ..scenario import rank_of_birds
