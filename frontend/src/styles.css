@@ -138,3 +138,4 @@ input.narrow { width: 90px; }
 .races-pick .chip input { display: none; } .races-pick .chip { cursor: pointer; }
 table.rankings tr.for-sale { background: color-mix(in srgb, var(--accent) 12%, transparent); }
 table.rankings td:nth-child(4), table.rankings td:nth-child(5) { white-space: nowrap; }
+.value-badge .good { color: var(--accent-2, #16a34a); font-weight: 600; } .value-badge .warn { color: #b45309; }

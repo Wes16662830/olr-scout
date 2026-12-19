@@ -15,6 +15,25 @@ export function TierBadge({ tier }: { tier: Lot["tier"] }) {
   return <span className={`badge tier-${tier}`}>{TIER_TEXT[tier]}</span>;
 }
 
+/** Value rank (score per R1,000 of the current price), with the bird's last sale price beside
+ *  it and how today's price compares: a bird going for far less than it last sold for stands out. */
+function ValueBadge({ lot }: { lot: Lot }) {
+  const last = lot.previous_sales?.[0];
+  const now = lot.price;
+  const vs = last && now ? Math.round(((now - last.price) / last.price) * 100) : null;
+  const title = "Value: racing score per R1,000 of the current price, #1 = most score for the money"
+    + (last ? `. Last sold for ${zar(last.price)}${last.auction ? ` (${last.auction})` : ""}.` : ". No earlier sale found.");
+  return (
+    <span className="badge value-badge" title={title}>
+      value #{lot.value_rank}
+      {last && <> · last sold <b>{zar(last.price)}</b>{vs !== null && (
+        <span className={vs <= -25 ? "good" : vs >= 25 ? "warn" : "muted"}>
+          {" "}({vs < 0 ? `${-vs}% below` : vs > 0 ? `${vs}% above` : "same"})</span>
+      )}</>}
+    </span>
+  );
+}
+
 /** The same bird sold before (latest first): from lots watched to the end, or Top Pigeon's past auctions. */
 function PreviousSales({ lot }: { lot: Lot }) {
   const s = lot.previous_sales;
@@ -367,7 +386,7 @@ export default function LotCard({ lot, onWatch }: { lot: Lot; onWatch?: () => vo
             </span>
             <Countdown iso={lot.ends_at} />
             {lot.reserve_met === false && <span className="badge">reserve not met</span>}
-            {lot.value_rank && <span className="badge">value #{lot.value_rank}</span>}
+            {lot.value_rank && <ValueBadge lot={lot} />}
           </div>
         </div>
       </div>
