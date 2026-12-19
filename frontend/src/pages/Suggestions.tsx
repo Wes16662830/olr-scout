@@ -11,7 +11,6 @@ type Diagnosis = { result_birds: number; seasons_ingested: number; results_statu
 type Resp = { items: Lot[]; banners: { source: string; status: string; message: string }[]; max_bid: number; diagnosis?: Diagnosis;
   rank_by?: string;
   scenario?: { label?: string } | null;
-  sales_check?: { checked: number; total: number; with_sale: number } | null;
   auctions?: AuctionOverview[] };
 
 function WhyNoScores({ d }: { d: Diagnosis }) {
@@ -73,13 +72,6 @@ export default function Suggestions() {
             : "ranked by evidence tier, then the combined score (your racing / breeding mix; racing leads)."}{" "}
         Tier C is seller-claimed and capped at 60; Tier D is never suggested. Change the order in Settings → Ranking.
       </p>
-      {data?.sales_check && data.sales_check.total > 0 && (
-        <p className="small muted">
-          {data.sales_check.checked < data.sales_check.total
-            ? `Earlier sales: ${data.sales_check.checked} of ${data.sales_check.total} lots checked so far, ${data.sales_check.with_sale} sold before. The rest are checked in the background while OLR Scout is open (one request a second, about 100 lots every 15 minutes).`
-            : `Earlier sales checked for all ${data.sales_check.total} lots: ${data.sales_check.with_sale} sold before ("Sold before" on the card).`}
-        </p>
-      )}
       {data?.diagnosis && <WhyNoScores d={data.diagnosis} />}
       {error && <div className="error">{error}</div>}
       {loading && !data && <p>Loading…</p>}

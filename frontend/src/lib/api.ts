@@ -99,6 +99,7 @@ export interface LotCard {
   combined?: { score: number | null; racing_share: number | null; breeding_share: number | null; basis: string } | null;
   my_bid?: { status: "leading" | "outbid" | "bid"; your_max: number | null; match: "exact" | "masked" | "manual";
     top: number | null; top_bidder: string | null } | null;
+  sale_search_at?: string | null;
   previous_sales?: { lot_id: number; price: number; auction: string | null; lot_no: number | null; source: string;
     url: string; closed_at: string | null; note: string | null }[];
   last_bid?: { amount: number; bidder: string | null; at: string | null; count: number | null; bidder_shown: boolean } | null;

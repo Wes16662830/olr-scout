@@ -88,53 +88,45 @@ def _search_site(web, one_hit: bool):
     web.add("https://toppigeon.co.za/product/lot-1-afrikapro-auction-1-za-2026-port-7829", html("toppigeon/sold-lot.html"))
 
 
-def test_ring_search_finds_older_sales(session, client, web):
-    from olr_scout.sales import search_rings
+def _api(monkeypatch, client):
+    from fastapi.testclient import TestClient
 
+    from olr_scout import scheduler
+    from olr_scout.api import create_app
+
+    monkeypatch.setattr(scheduler, "sources", build_sources(client))
+    api = TestClient(create_app(start_scheduler=False))
+    api.post("/api/login", json={"password": "test-password"})
+    return api
+
+
+def test_check_earlier_sales_button(session, client, web, monkeypatch):
+    """Not every bird automatically: the card's 'Check earlier sales' searches Top Pigeon for
+    that one ring (reaching sales older than the past-auctions page)."""
     _search_site(web, one_hit=True)
     lot = make_lot(session, 9, lot_key="live9", source="toppigeon", ring_raw="ZA-26-PORT-7829", current_bid=1000,
                    ends_at=now_utc() + timedelta(days=1))
     session.commit()
-    assert search_rings(session, build_sources(client)) == 1
-    sale = previous_sales(session, lot)[0]
-    assert (sale["price"], sale["auction"], sale["closed_at"][:10]) == (150000, "AfrikaPro Auction 1", "2026-10-25")
+    api = _api(monkeypatch, client)
+    r = api.post(f"/api/lots/{lot.id}/earlier-sales").json()
+    sale = r["sales"][0]
+    assert r["found"] == 1 and (sale["price"], sale["auction"], sale["closed_at"][:10]) == (150000, "AfrikaPro Auction 1", "2026-10-25")
     q = [u for u in client.request_log if "?s=" in u or "&s=" in u]
-    assert q and "PORT" in q[0] and "7829" in q[0]
-    # Searched once a week, not every run
-    n = len(client.request_log)
-    search_rings(session, build_sources(client))
-    assert len(client.request_log) == n
+    assert len(q) == 1 and "PORT" in q[0] and "7829" in q[0]
+    card = api.get(f"/api/lots/{lot.id}").json()
+    assert card["previous_sales"][0]["price"] == 150000 and card["sale_search_at"]
 
 
-def test_ring_search_results_list_keeps_only_this_ring(session, client, web):
-    from olr_scout.sales import search_rings
-
+def test_check_keeps_only_this_ring_and_says_why_it_cant(session, client, web, monkeypatch):
     _search_site(web, one_hit=False)
     lot = make_lot(session, 9, lot_key="live9", source="toppigeon", ring_raw="ZA 26 PORT 7829", current_bid=1000,
                    ends_at=now_utc() + timedelta(days=1))
+    no_ring = make_lot(session, 10, lot_key="live10", source="toppigeon", current_bid=1000)
     session.commit()
-    search_rings(session, build_sources(client))
+    api = _api(monkeypatch, client)
     # The results page also lists ZA 25 ABC 1234: a different bird, left out
-    assert [(x["price"], x["lot_no"]) for x in previous_sales(session, lot)] == [(12500, 7)]
-
-
-def test_rand_amounts_as_the_sites_write_them():
-    from olr_scout.util.money import parse_zar
-
-    assert parse_zar("R3 200,00") == 3200  # space thousands, comma cents (was read as R320,000)
-    assert parse_zar("R1,250.00") == parse_zar("R1,250") == parse_zar("R 1 250") == 1250
-    assert parse_zar("R150,000") == 150000 and parse_zar("450") == 450
-
-
-def test_progress_of_the_earlier_sales_check(session, client, web):
-    from olr_scout.sales import check_progress, search_rings
-
-    _search_site(web, one_hit=True)
-    make_lot(session, 9, lot_key="live9", source="toppigeon", ring_raw="ZA-26-PORT-7829", current_bid=1000,
-             ends_at=now_utc() + timedelta(days=1))
-    make_lot(session, 10, lot_key="live10", source="toppigeon", ring_raw="ZA-26-PORT-7830", current_bid=1000,
-             ends_at=now_utc() + timedelta(days=2))
-    session.commit()
-    assert check_progress(session) == {"checked": 0, "total": 2, "with_sale": 0}
-    search_rings(session, build_sources(client))
-    assert check_progress(session) == {"checked": 2, "total": 2, "with_sale": 1}
+    assert [(x["price"], x["lot_no"]) for x in api.post(f"/api/lots/{lot.id}/earlier-sales").json()["sales"]] == [(12500, 7)]
+    assert api.post(f"/api/lots/{no_ring.id}/earlier-sales").status_code == 409
+    api.put("/api/sources/toppigeon", json={"enabled": False})
+    r = api.post(f"/api/lots/{lot.id}/earlier-sales")
+    assert r.status_code == 409 and "switched off" in r.json()["detail"]

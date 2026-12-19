@@ -99,7 +99,6 @@ def get_suggestions(s: Session = Depends(get_session), include_over_max: bool = 
     return {"items": [lot_card(x["lot"], prefs, {"value_rank": x.get("value_rank")}) for x in items],
             "banners": banners, "max_bid": prefs["max_bid"], "rank_by": prefs.get("rank_by", "racing"),
             "scenario": prefs.get("scenario"),
-            "sales_check": _sales_check(s),
             "diagnosis": diagnosis,
             "auctions": engine.auction_overview(s, prefs)}
 
@@ -171,13 +170,21 @@ def rankings(season_id: int, races: str, measure: str = "time", on_auction: bool
         raise HTTPException(400, str(exc))
 
 
-def _sales_check(s: Session) -> dict | None:
-    from .sales import check_progress
+@protected.post("/lots/{lot_id}/earlier-sales")
+def check_earlier_sales(lot_id: int, s: Session = Depends(get_session)):
+    """'Check earlier sales' on a card: search Top Pigeon for this bird's ring now."""
+    from . import scheduler
+    from .sales import check_lot
 
+    lot = s.get(Lot, lot_id)
+    if lot is None:
+        raise HTTPException(404)
     try:
-        return check_progress(s)
-    except Exception:  # a progress note must never break Suggestions
-        return None
+        return check_lot(s, lot, scheduler.sources)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc))
+    except Exception as exc:  # the site slow or unreachable
+        raise HTTPException(502, f"Top Pigeon didn't answer the search ({type(exc).__name__}) — try again later")
 
 
 @protected.get("/closing")
@@ -946,6 +953,9 @@ STALE_PAGE_JS = (
 )
 
 
+SLOW_REQUEST = 3.0  # seconds
+
+
 def create_app(start_scheduler: bool | None = None) -> FastAPI:
     from contextlib import asynccontextmanager
 
@@ -965,6 +975,19 @@ def create_app(start_scheduler: bool | None = None) -> FastAPI:
             sched.shutdown(wait=False)
 
     app = FastAPI(title="OLR Scout", version="0.1.0", lifespan=lifespan)
+
+    @app.middleware("http")
+    async def note_slow_requests(request: Request, call_next):
+        """Say in the console when a screen takes long to load, so a 'slow' report has numbers."""
+        import time
+
+        t = time.monotonic()
+        response = await call_next(request)
+        took = time.monotonic() - t
+        if took > SLOW_REQUEST and request.url.path.startswith("/api/"):
+            print(f"Slow: {request.method} {request.url.path} took {took:.1f} s", flush=True)
+        return response
+
     init_db()
     with session_scope() as s:
         seed_registry(s)

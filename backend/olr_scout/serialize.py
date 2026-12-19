@@ -250,6 +250,7 @@ def lot_card(lot, prefs: dict, extra: dict | None = None) -> dict:
         from .sales import previous_sales
 
         card["previous_sales"] = previous_sales(sess, lot)
+        card["sale_search_at"] = (lot.extra or {}).get("sale_search_at")
         from .models import Watch
 
         card["watched"] = sess.scalar(select(Watch.id).where(Watch.lot_id == lot.id)) is not None

@@ -75,85 +75,42 @@ def _store(s: Session, source: str, lots: list) -> int:
     return n
 
 
-SEARCH_EVERY = timedelta(days=7)
-SEARCH_PER_RUN = 120  # ~2-5 s a search at one request a second: a run takes a few minutes
-
-
-def search_rings(s: Session, sources: dict) -> int:
-    """Look up live lots' rings with Top Pigeon's own search (sales older than its past-auctions
-    page), soonest-closing lots first, each ring once a week; at most SEARCH_PER_RUN rings per run.
-    The site gets one request a second like everywhere else."""
+def check_lot(s: Session, lot: Lot, sources: dict) -> dict:
+    """Search Top Pigeon for this lot's ring (its own search reaches far further back than the
+    past-auctions page), keep any earlier sales found, and say what was found. On request only:
+    one search, a few seconds."""
     from .sources.registry import disabled_keys
 
     tp = sources.get("toppigeon")
-    off = disabled_keys(s)
-    if tp is None or "toppigeon" in off or not hasattr(tp, "search_sales"):
-        return 0
-    cutoff = now_utc() - SEARCH_EVERY
-    todo, rings = [], set()
-    for lot in s.scalars(select(Lot).where(Lot.status.in_(("live", "upcoming")), Lot.ring_raw.is_not(None),
-                                           Lot.source.not_in(off)).order_by(Lot.ends_at)):
-        at = (lot.extra or {}).get("sale_search_at")
-        k = ring_key(lot.ring_raw)
-        if k in rings or (at and _parse(at) and _parse(at) > cutoff):
-            continue
-        rings.add(k)
-        todo.append(lot)
-        if len(todo) >= SEARCH_PER_RUN:
-            break
+    if tp is None or "toppigeon" in disabled_keys(s):
+        raise ValueError("Top Pigeon is switched off in Settings → Auction sites")
+    if not lot.ring_raw:
+        raise ValueError("this lot has no ring to search for")
+    s.commit()  # nothing held while the site answers
+    hits = [h for h in tp.search_sales(lot.ring_raw) if h.lot_key != lot.url]
+    added = _store(s, "toppigeon", hits)
+    lot.extra = {**(lot.extra or {}), "sale_search_at": now_utc().isoformat()}
     s.commit()
-    found = 0
-    _progress(s, found=0)
-    for lot in todo:
-        try:
-            hits = tp.search_sales(lot.ring_raw)
-        except Exception as exc:  # a bonus: never fail the job for one ring
-            log.info("ring search %s: %s", lot.ring_raw, exc)
-            continue
-        hits = [h for h in hits if h.lot_key != lot.url]
-        found += _store(s, "toppigeon", hits)
-        for other in s.scalars(select(Lot).where(Lot.status.in_(("live", "upcoming")), Lot.ring_raw.is_not(None))):
-            if ring_key(other.ring_raw) == ring_key(lot.ring_raw):
-                other.extra = {**(other.extra or {}), "sale_search_at": now_utc().isoformat()}
-        s.commit()
-    _progress(s, found=found)
-    if found:
+    if added:
         _INDEX.clear()
-    return found
+    return {"found": len(hits), "searched_at": lot.extra["sale_search_at"], "sales": previous_sales(s, lot)}
 
 
-def check_progress(s: Session) -> dict:
-    """How far the earlier-sales search has got over the lots on sale now."""
-    from .sources.registry import disabled_keys
-
-    cutoff = now_utc() - SEARCH_EVERY
-    total = checked = 0
-    rings: dict[str, bool] = {}
-    for lot in s.scalars(select(Lot).where(Lot.status.in_(("live", "upcoming")), Lot.ring_raw.is_not(None),
-                                           Lot.source.not_in(disabled_keys(s)))):
-        k = ring_key(lot.ring_raw)
-        at = _parse((lot.extra or {}).get("sale_search_at"))
-        rings[k] = rings.get(k, False) or bool(at and at > cutoff)
-    total, checked = len(rings), sum(rings.values())
-    with_sale = sum(1 for k in rings if k in _index(s))
-    return {"checked": checked, "total": total, "with_sale": with_sale}
-
-
-def _progress(s: Session, found: int) -> None:
-    h = s.get(SourceHealth, "toppigeon") or SourceHealth(source_id="toppigeon", status="unknown", detail={})
-    h.detail = {**(h.detail or {}), "ring_search_at": now_utc().isoformat(), "ring_search_found": found}
-    s.add(h)
-    s.commit()
-
-
-# ring key → earlier sales, rebuilt when lots change (cheap check) or after a minute
+# ring key → earlier sales (see _index)
 _INDEX: dict = {}
+CHECK_EVERY = 5.0  # seconds
 
 
 def _index(s: Session) -> dict[str, list[dict]]:
-    stamp = (id(s.get_bind()), *s.execute(select(func.count(Lot.id), func.max(Lot.id))
-                                          .where(Lot.sale_status == "sold")).one())
-    if _INDEX.get("stamp") == stamp and time.monotonic() - _INDEX.get("at", 0) < 60:
+    """ring key → earlier sales. Built once and rebuilt only when sold lots change; whether they
+    changed is asked at most every few seconds (every card on a page uses it)."""
+    bind = id(s.get_bind())
+    if _INDEX.get("bind") == bind and time.monotonic() - _INDEX.get("checked", 0) < CHECK_EVERY:
+        return _INDEX["by_ring"]
+    stamp = (bind, *s.execute(select(func.count(Lot.id), func.max(Lot.id))
+                              .where(Lot.sale_status == "sold")).one())
+    _INDEX.update(bind=bind, checked=time.monotonic())
+    if _INDEX.get("stamp") == stamp:
         return _INDEX["by_ring"]
     by: dict[str, list[dict]] = {}
     for l in s.scalars(select(Lot).where(Lot.sale_status == "sold", Lot.final_price.is_not(None),

@@ -17,8 +17,8 @@ export function TierBadge({ tier }: { tier: Lot["tier"] }) {
 
 /** Value rank (score per R1,000 of the current price), with the bird's last sale price beside
  *  it and how today's price compares: a bird going for far less than it last sold for stands out. */
-function ValueBadge({ lot }: { lot: Lot }) {
-  const last = lot.previous_sales?.[0];
+function ValueBadge({ lot, sales }: { lot: Lot; sales: Sale[] }) {
+  const last = sales[0];
   const now = lot.price;
   const vs = last && now ? Math.round(((now - last.price) / last.price) * 100) : null;
   const title = "Value: racing score per R1,000 of the current price, #1 = most score for the money"
@@ -34,19 +34,52 @@ function ValueBadge({ lot }: { lot: Lot }) {
   );
 }
 
-/** The same bird sold before (latest first): from lots watched to the end, or Top Pigeon's past auctions. */
-function PreviousSales({ lot }: { lot: Lot }) {
-  const s = lot.previous_sales;
-  if (!s || !s.length) return null;
-  const where = (x: NonNullable<Lot["previous_sales"]>[number]) =>
-    `${x.auction ?? "earlier auction"}${x.lot_no != null ? `, lot ${x.lot_no}` : ""}${x.closed_at ? ` (${new Date(x.closed_at).toLocaleDateString("en-ZA", { day: "numeric", month: "short", year: "numeric" })})` : ""}`;
-  const last = s[0];
-  const title = s.map((x) => `${zar(x.price)} — ${where(x)}${x.note ? ` · ${x.note}` : ""}`).join("\n");
+type Sale = NonNullable<Lot["previous_sales"]>[number];
+
+/** The same bird sold before (latest first), and a button to look it up on Top Pigeon now. */
+function PreviousSales({ lot, sales, setSales }: { lot: Lot; sales: Sale[]; setSales: (s: Sale[]) => void }) {
+  const [checkedAt, setCheckedAt] = useState<string | null>(lot.sale_search_at ?? null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  useEffect(() => setCheckedAt(lot.sale_search_at ?? null), [lot.sale_search_at]);
+  const check = async () => {
+    setBusy(true);
+    setErr("");
+    try {
+      const r = await api.post<{ sales: Sale[]; searched_at: string }>(`/lots/${lot.id}/earlier-sales`);
+      setSales(r.sales);
+      setCheckedAt(r.searched_at);
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const day = (iso: string) => new Date(iso).toLocaleDateString("en-ZA", { day: "numeric", month: "short", year: "numeric" });
+  const where = (x: Sale) => `${x.auction ?? "earlier auction"}${x.lot_no != null ? `, lot ${x.lot_no}` : ""}${x.closed_at ? ` (${day(x.closed_at)})` : ""}`;
+  const button = lot.ring ? (
+    <button className="link-button" onClick={check} disabled={busy}
+      title="Search Top Pigeon for this ring now (also finds sales older than its past-auctions page)">
+      {busy ? "Checking Top Pigeon…" : checkedAt ? "check again" : "Check earlier sales"}
+    </button>
+  ) : null;
+  if (!sales.length) {
+    return (
+      <div className="small prev-sale muted">
+        {checkedAt && !busy ? `No earlier sale found (checked ${day(checkedAt)}) · ` : ""}{button}
+        {err && <span className="error"> {err}</span>}
+      </div>
+    );
+  }
+  const last = sales[0];
+  const title = sales.map((x) => `${zar(x.price)} — ${where(x)}${x.note ? ` · ${x.note}` : ""}`).join("\n");
   return (
     <div className="small prev-sale" title={title}>
       <span className="label">Sold before:</span>{" "}
       <a href={last.url} target="_blank" rel="noopener noreferrer"><b>{zar(last.price)}</b></a> — {where(last)}
-      {s.length > 1 && <span className="muted"> · {s.length - 1} earlier sale{s.length > 2 ? "s" : ""} (hover)</span>}
+      {sales.length > 1 && <span className="muted"> · {sales.length - 1} earlier sale{sales.length > 2 ? "s" : ""} (hover)</span>}
+      {" · "}{button}
+      {err && <span className="error"> {err}</span>}
     </div>
   );
 }
@@ -323,6 +356,9 @@ function MyBid({ lot, onChange }: { lot: Lot; onChange?: () => void }) {
 export default function LotCard({ lot, onWatch }: { lot: Lot; onWatch?: () => void }) {
   const p = lot.performance as Record<string, unknown> | null;
   const [watched, setWatched] = useState(!!lot.watched);
+  // Earlier sales: from the server, or found just now with "Check earlier sales"
+  const [sales, setSales] = useState<Sale[]>(lot.previous_sales ?? []);
+  useEffect(() => setSales(lot.previous_sales ?? []), [lot.previous_sales]);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   useEffect(() => setWatched(!!lot.watched), [lot.watched]);
@@ -379,14 +415,14 @@ export default function LotCard({ lot, onWatch }: { lot: Lot; onWatch?: () => vo
             {lot.lot_no === null ? `${lot.auction_name} · ` : ""}{lot.seller || "seller ?"} · {lot.source}
           </div>
           <LastBid lot={lot} />
-          <PreviousSales lot={lot} />
+          <PreviousSales lot={lot} sales={sales} setSales={setSales} />
           <div className="row wrap price-row">
             <span className={lot.over_max ? "price over" : lot.near_max ? "price near" : "price"}>
               {zar(lot.price)} <small>/ max {zar(lot.max)}</small>
             </span>
             <Countdown iso={lot.ends_at} />
             {lot.reserve_met === false && <span className="badge">reserve not met</span>}
-            {lot.value_rank && <ValueBadge lot={lot} />}
+            {lot.value_rank && <ValueBadge lot={lot} sales={sales} />}
           </div>
         </div>
       </div>

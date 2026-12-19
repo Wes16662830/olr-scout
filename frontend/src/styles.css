@@ -139,3 +139,5 @@ input.narrow { width: 90px; }
 table.rankings tr.for-sale { background: color-mix(in srgb, var(--accent) 12%, transparent); }
 table.rankings td:nth-child(4), table.rankings td:nth-child(5) { white-space: nowrap; }
 .value-badge .good { color: var(--accent-2, #16a34a); font-weight: 600; } .value-badge .warn { color: #b45309; }
+.link-button { background: none; border: none; padding: 0; color: var(--accent-2, #16a34a); text-decoration: underline; cursor: pointer; font: inherit; }
+.link-button:disabled { color: var(--muted); text-decoration: none; cursor: default; }

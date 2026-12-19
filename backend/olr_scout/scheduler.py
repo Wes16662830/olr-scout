@@ -23,7 +23,6 @@ log = logging.getLogger(__name__)
 _lock = threading.Lock()  # one full lot refresh at a time
 _results_lock = threading.Lock()  # one results ingest at a time (separate site, runs alongside)
 _hot_lock = threading.Lock()
-_sales_lock = threading.Lock()  # ring searches for earlier sales
 _ped_lock = threading.Lock()  # background pedigree reading  # the 20 s near-close refresh runs even during a long full refresh
 client = PoliteClient()
 sources = build_sources(client)
@@ -85,22 +84,6 @@ def job_read_pedigrees():
         return None
     finally:
         _ped_lock.release()
-
-
-def job_search_sales():
-    """Look up earlier sales of live lots' rings on Top Pigeon (a few dozen rings per run)."""
-    if not _sales_lock.acquire(blocking=False):
-        return None
-    try:
-        from .sales import search_rings
-
-        with SessionLocal() as s:
-            return search_rings(s, sources)
-    except Exception:
-        log.exception("searching earlier sales")
-        return None
-    finally:
-        _sales_lock.release()
 
 
 def job_results_for_live_lots():
@@ -199,8 +182,6 @@ def start() -> BackgroundScheduler:
                       max_instances=1, coalesce=True, next_run_time=None)
     scheduler.add_job(job_hot_refresh, "interval", seconds=settings.hot_refresh_seconds, id="hot",
                       max_instances=1, coalesce=True)
-    scheduler.add_job(job_search_sales, "interval", minutes=15, id="sales", max_instances=1, coalesce=True,
-                      next_run_time=datetime.now(TZ) + timedelta(minutes=2))
     scheduler.add_job(job_read_pedigrees, "interval", minutes=15, id="pedigrees", max_instances=1, coalesce=True,
                       next_run_time=datetime.now(TZ) + timedelta(minutes=2))
     scheduler.add_job(job_nightly_results, CronTrigger(hour=2, minute=30, timezone=TZ), id="nightly",
