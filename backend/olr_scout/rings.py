@@ -77,8 +77,8 @@ _RE_NY4 = re.compile(
 )
 # 14321 ZA OP 23 | 06954 ZA 21: number first (Best Pigeon)
 _RE_NFIRST = re.compile(
-    r"(?<![-/.])(?<![-/.]\s)\b(?P<number>\d{2,8})\s+(?P<country>[A-Z]{2,3})\s+(?:(?P<club>[A-Z][A-Z&]{0,11})\s+)?"
-    r"(?P<year>\d{2})\b(?!\s*[-/.]\s*\w)"
+    r"(?<![-/.])\b(?P<number>\d{2,8})\s+(?P<country>[A-Z]{2,3})\s+(?:(?P<club>[A-Z][A-Z&]{0,11})\s+)?"
+    r"(?P<year>\d{2})\b(?![-/.]\w)"
 )
 # QATAR HPHC 26-9982 | KWT FED 26-1344207 | PL 0234-25-6534: the club before the year
 _RE_CCYN = re.compile(

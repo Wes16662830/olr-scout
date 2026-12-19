@@ -115,6 +115,7 @@ def default_web() -> FakeWeb:
     w.add(f"{ap}/api/auction-lots/by-auction/42", jsn({"lots": []}))
     # Pigeon Auction House
     w.add("https://pigeonauctionhouse.com/live-auctions", html("pah/live-empty.html"))
+    w.add("https://www.pigeonauctionhouse.com/expired-auctions", html("pah/expired-auctions.html"))
     # Benzing (synthetic season)
     bz = "https://oneloftrace.live"
     w.add(f"{bz}/api/custom/v1/public/lofts", jsn(json.loads(_file("benzing/lofts.json"))))

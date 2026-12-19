@@ -30,6 +30,9 @@ class PigeonAuctionHouseSource(AuctionSource):
     name = "Pigeon Auction House"
     base_url = "https://pigeonauctionhouse.com"
     live_url = "https://pigeonauctionhouse.com/live-auctions/"
+    # Finished lots with winning bids, 12 a page, newest first; read once a day for the sale history.
+    past_url = "https://www.pigeonauctionhouse.com/expired-auctions/"
+    PAST_PAGES = 30
     verified = False
 
     def __init__(self, client):
@@ -75,3 +78,25 @@ class PigeonAuctionHouseSource(AuctionSource):
             lots.append(lot)
             self.tick(auction=auction.name, done=len(lots), total=len(products))
         return lots
+
+    def fetch_past(self) -> list[Lot]:
+        """Finished lots from the expired-auctions pages (newest first, up to PAST_PAGES pages)."""
+        out: list[Lot] = []
+        url, pages, seen = self.past_url, 0, set()
+        while url and pages < self.PAST_PAGES:
+            pages += 1
+            _, products, url = parse_category_page(self.client.get_text(url, timeout=120), self.base_url)
+            for p in products:
+                if p.url in seen:
+                    continue
+                seen.add(p.url)
+                ring = own_ring(p.title)
+                lot = Lot(source=self.key, auction_id="past:pah-expired", auction_name="Pigeon Auction House",
+                          lot_key=p.url, url=p.url, title=p.title, lot_no=lot_number(p.title),
+                          current_bid=p.price if p.price_kind in ("current", "winning") else None,
+                          image_url=p.image_url, status="closed")
+                if ring:
+                    lot.ring_raw, lot.ring_norm, lot.year = ring.raw, normalise(ring.raw), ring.year
+                out.append(lot)
+        return out
+

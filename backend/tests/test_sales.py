@@ -50,14 +50,16 @@ def test_past_import_failure_never_breaks_the_refresh(session, client, web):
     assert "past_at" not in (h.detail or {})
 
 
-def test_previous_sales_from_best_pigeon_and_afripigeon(session, client):
+def test_previous_sales_from_the_other_sites(session, client):
     """Best Pigeon's past-auctions page and AfriPigeon's past auctions (each auction's lots
     with their winning amount) count too; the same bird written in each site's own style."""
     refresh.refresh_all(session, build_sources(client))
     now = make_lot(session, 50, lot_key="now50", ring_raw="ZA-26-VPU-4741", source="toppigeon", current_bid=2000)
     session.commit()
     sales = {(x["source"], x["price"], x["auction"]) for x in previous_sales(session, now)}
-    assert sales == {("bestpigeon", 4500, "Madeleines Loft"), ("afripigeon", 6000, "Demo Dispersal Sale")}
+    # Pigeon Auction House writes "4741 ZA VPU 26" and "R3 200,00"
+    assert sales == {("bestpigeon", 4500, "Madeleines Loft"), ("afripigeon", 6000, "Demo Dispersal Sale"),
+                     ("pah", 3200, "Pigeon Auction House")}
     afp = next(x for x in previous_sales(session, now) if x["source"] == "afripigeon")
     assert afp["closed_at"].startswith("2026-12-14")
 
@@ -114,3 +116,11 @@ def test_ring_search_results_list_keeps_only_this_ring(session, client, web):
     search_rings(session, build_sources(client))
     # The results page also lists ZA 25 ABC 1234: a different bird, left out
     assert [(x["price"], x["lot_no"]) for x in previous_sales(session, lot)] == [(12500, 7)]
+
+
+def test_rand_amounts_as_the_sites_write_them():
+    from olr_scout.util.money import parse_zar
+
+    assert parse_zar("R3 200,00") == 3200  # space thousands, comma cents (was read as R320,000)
+    assert parse_zar("R1,250.00") == parse_zar("R1,250") == parse_zar("R 1 250") == 1250
+    assert parse_zar("R150,000") == 150000 and parse_zar("450") == 450
